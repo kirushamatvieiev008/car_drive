@@ -1,0 +1,1848 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Евакуатор: Дрифт у Джунглях</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1c12;
+            color: #f0fdf4;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        .font-racing {
+            font-family: 'Russo One', sans-serif;
+            letter-spacing: 0.04em;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* Кастомні стилі для кнопок та панелей */
+        .jungle-panel {
+            background: linear-gradient(145deg, rgba(16, 42, 27, 0.94), rgba(9, 26, 16, 0.96));
+            border: 2px solid rgba(74, 222, 128, 0.35);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+        }
+        .btn-difficulty {
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .btn-difficulty:hover {
+            transform: translateY(-2px) scale(1.01);
+        }
+        .btn-difficulty.active {
+            border-color: #facc15;
+            background: linear-gradient(135deg, rgba(234, 179, 8, 0.25), rgba(21, 128, 61, 0.4));
+            box-shadow: 0 0 20px rgba(250, 204, 21, 0.3);
+        }
+        .btn-primary {
+            background: linear-gradient(180deg, #facc15 0%, #eab308 50%, #ca8a04 100%);
+            color: #142615;
+            text-shadow: 0 1px 0 rgba(255,255,255,0.4);
+            box-shadow: 0 6px 0 #854d0e, 0 12px 24px rgba(0,0,0,0.5);
+            transition: all 0.12s ease;
+        }
+        .btn-primary:hover {
+            filter: brightness(1.06);
+            transform: translateY(-1px);
+        }
+        .btn-primary:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #854d0e, 0 4px 10px rgba(0,0,0,0.5);
+        }
+        @keyframes pulseGlow {
+            0%, 100% { transform: scale(1); text-shadow: 0 0 20px rgba(250, 204, 21, 0.8); }
+            50% { transform: scale(1.08); text-shadow: 0 0 35px rgba(250, 204, 21, 1); }
+        }
+        .countdown-anim {
+            animation: pulseGlow 0.8s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative flex items-center justify-center">
+
+    <!-- Ігрове полотно -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- HUD (Інтерфейс під час перегонів) -->
+    <div id="hud" class="hidden fixed inset-0 pointer-events-none p-3 sm:p-5 flex flex-col justify-between z-10">
+        <!-- Верхня панель HUD -->
+        <div class="flex flex-wrap items-start justify-between gap-2">
+            <!-- Позиція та Коло -->
+            <div class="flex items-center gap-2 sm:gap-4">
+                <div class="jungle-panel rounded-2xl px-4 py-2 sm:px-5 sm:py-3 flex flex-col items-center">
+                    <span class="text-[10px] sm:text-xs uppercase tracking-wider text-emerald-300 font-semibold">Позиція</span>
+                    <div class="font-racing text-2xl sm:text-4xl text-yellow-400 leading-none mt-1">
+                        <span id="hudPos">1</span><span class="text-base sm:text-xl text-emerald-200">/4</span>
+                    </div>
+                </div>
+                <div class="jungle-panel rounded-2xl px-4 py-2 sm:px-5 sm:py-3 flex flex-col items-center">
+                    <span class="text-[10px] sm:text-xs uppercase tracking-wider text-emerald-300 font-semibold">Коло</span>
+                    <div class="font-racing text-2xl sm:text-4xl text-white leading-none mt-1">
+                        <span id="hudLap">1</span><span class="text-base sm:text-xl text-emerald-300">/<span id="hudTotalLaps">3</span></span>
+                    </div>
+                </div>
+                <div class="jungle-panel rounded-2xl px-4 py-2 sm:px-5 sm:py-3 hidden md:flex flex-col items-center">
+                    <span class="text-[10px] sm:text-xs uppercase tracking-wider text-emerald-300 font-semibold">Час</span>
+                    <div id="hudTime" class="font-racing text-xl sm:text-2xl text-emerald-100 leading-none mt-1">00:00.0</div>
+                </div>
+            </div>
+
+            <!-- Дрифт-очки по центру -->
+            <div id="driftBanner" class="opacity-0 transition-opacity duration-200 jungle-panel rounded-2xl px-5 py-2 border-yellow-400/70 flex flex-col items-center">
+                <span class="text-xs uppercase font-bold tracking-widest text-yellow-300">🔥 ДРИФТ!</span>
+                <div class="font-racing text-2xl sm:text-3xl text-white">
+                    +<span id="hudCurrentDrift">0</span> <span id="hudDriftMult" class="text-yellow-400 text-lg">x1</span>
+                </div>
+            </div>
+
+            <!-- Міні-карта та кнопки керування грою -->
+            <div class="flex items-start gap-2 sm:gap-3 pointer-events-auto">
+                <div class="jungle-panel rounded-2xl p-1.5 sm:p-2 relative overflow-hidden">
+                    <canvas id="minimapCanvas" width="120" height="120" class="w-24 h-24 sm:w-32 sm:h-32 rounded-xl bg-emerald-950/80"></canvas>
+                </div>
+                <div class="flex flex-col gap-2">
+                    <button id="btnMute" title="Звук" class="jungle-panel hover:bg-emerald-800/80 text-white p-2.5 sm:p-3 rounded-xl transition cursor-pointer">
+                        <span id="muteIcon">🔊</span>
+                    </button>
+                    <button id="btnPause" title="Пауза" class="jungle-panel hover:bg-emerald-800/80 text-white p-2.5 sm:p-3 rounded-xl transition cursor-pointer font-bold">
+                        ⏸️
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Повідомлення про неправильний напрямок або нове коло -->
+        <div id="centerAlert" class="self-center text-center pointer-events-none transition-all duration-300 opacity-0 transform scale-90">
+            <div id="centerAlertText" class="font-racing text-2xl sm:text-4xl px-6 py-2 rounded-2xl bg-red-600/90 text-white border-2 border-yellow-300 shadow-2xl">
+                ЗВОРОТНИЙ НАПРЯМОК!
+            </div>
+        </div>
+
+        <!-- Нижня панель HUD: Спідометр, Нітро, Підказки та Мобільне керування -->
+        <div class="flex flex-col gap-2">
+            <div class="flex items-end justify-between gap-3">
+                <!-- Загальні очки дрифту та підказка -->
+                <div class="jungle-panel rounded-2xl px-4 py-2.5 hidden sm:flex flex-col gap-1">
+                    <div class="text-xs text-emerald-300 font-semibold">
+                        Дрифт-очки: <span id="hudTotalDrift" class="text-yellow-400 font-racing text-base ml-1">0</span>
+                    </div>
+                    <div class="text-[11px] text-emerald-200/80 flex items-center gap-2">
+                        <span class="bg-emerald-900/90 px-2 py-0.5 rounded border border-emerald-600/50 font-mono">⬆️⬇️⬅️➡️</span> Рух
+                        <span class="bg-emerald-900/90 px-2 py-0.5 rounded border border-emerald-600/50 font-mono">Пробіл / Shift</span> Дрифт
+                    </div>
+                </div>
+
+                <!-- Спідометр та Шкала Нітро -->
+                <div class="jungle-panel rounded-2xl px-4 py-2.5 sm:px-6 sm:py-3 ml-auto flex items-center gap-4">
+                    <div class="flex flex-col w-28 sm:w-36">
+                        <div class="flex justify-between text-[11px] font-bold uppercase tracking-wider mb-1">
+                            <span class="text-cyan-300">⚡ Нітро</span>
+                            <span id="hudNitroPct" class="text-cyan-200">0%</span>
+                        </div>
+                        <div class="w-full h-3 bg-emerald-950 rounded-full overflow-hidden border border-emerald-700/60 p-0.5">
+                            <div id="hudNitroBar" class="h-full w-0 bg-gradient-to-r from-cyan-400 via-sky-400 to-yellow-300 rounded-full transition-all duration-75"></div>
+                        </div>
+                        <span class="text-[10px] text-emerald-300/80 mt-1">Дрифтуй для прискорення!</span>
+                    </div>
+
+                    <div class="h-10 w-[1px] bg-emerald-700/50"></div>
+
+                    <div class="flex flex-col items-end min-w-[72px]">
+                        <span id="hudSpeed" class="font-racing text-3xl sm:text-4xl text-white leading-none">0</span>
+                        <span class="text-[11px] uppercase font-bold text-emerald-300 tracking-wider">км/год</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Сенсорні кнопки для мобільних пристроїв / планшетів -->
+            <div id="mobileControls" class="flex md:hidden justify-between items-center pt-1 pointer-events-auto">
+                <div class="flex gap-2">
+                    <button id="touchLeft" class="jungle-panel active:bg-emerald-600/80 w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-bold">⬅️</button>
+                    <button id="touchRight" class="jungle-panel active:bg-emerald-600/80 w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-bold">➡️</button>
+                </div>
+                <div class="flex gap-2">
+                    <button id="touchDrift" class="jungle-panel active:bg-yellow-500/80 border-yellow-400/60 px-4 h-16 rounded-2xl flex items-center justify-center font-racing text-sm text-yellow-300">ДРИФТ</button>
+                    <button id="touchBrake" class="jungle-panel active:bg-red-600/80 w-14 h-16 rounded-2xl flex items-center justify-center text-xl">🛑</button>
+                    <button id="touchGas" class="jungle-panel active:bg-emerald-500/80 border-emerald-400 w-16 h-16 rounded-2xl flex items-center justify-center text-2xl">🚀</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Зворотний відлік на старті -->
+    <div id="countdownOverlay" class="hidden fixed inset-0 pointer-events-none flex items-center justify-center z-20">
+        <div id="countdownText" class="font-racing text-7xl sm:text-9xl text-yellow-400 countdown-anim drop-shadow-[0_10px_25px_rgba(0,0,0,0.9)]">
+            3
+        </div>
+    </div>
+
+    <!-- ГОЛОВНЕ МЕНЮ -->
+    <div id="mainMenu" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm overflow-y-auto">
+        <div class="jungle-panel rounded-3xl max-w-2xl w-full p-6 sm:p-8 my-auto">
+            <div class="text-center mb-6">
+                <div class="inline-block px-3 py-1 rounded-full bg-emerald-800/80 border border-emerald-400/40 text-emerald-300 text-xs font-bold uppercase tracking-widest mb-2">
+                    🌴 Тропічні перегони на виживання
+                </div>
+                <h1 class="font-racing text-3xl sm:text-5xl text-transparent bg-clip-text bg-gradient-to-b from-yellow-300 via-yellow-400 to-amber-600 drop-shadow">
+                    ЕВАКУАТОР: ДРИФТ У ДЖУНГЛЯХ
+                </h1>
+                <p class="text-emerald-200/85 text-sm sm:text-base mt-2 max-w-lg mx-auto">
+                    Керуй потужним евакуатором на звивистих трасах джунглів, входь у керований занос на поворотах та обійди всіх суперників!
+                </p>
+            </div>
+
+            <!-- Вибір рівня складності (5 рівнів) -->
+            <div class="mb-6">
+                <h2 class="text-xs uppercase tracking-widest text-emerald-300 font-bold mb-3 flex items-center gap-2">
+                    <span>🏆 Обери рівень складності:</span>
+                </h2>
+                <div id="difficultyList" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <!-- Генерується через JS -->
+                </div>
+            </div>
+
+            <!-- Керування та кнопка старту -->
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-emerald-700/50">
+                <div class="text-xs text-emerald-200/90 space-y-1 text-center sm:text-left">
+                    <div><strong class="text-yellow-300">Стрілки (⬆️⬇️⬅️➡️):</strong> Газ, гальмо та поворот</div>
+                    <div><strong class="text-yellow-300">Пробіл або Shift:</strong> Ручник / Дрифт (заряджає Нітро)</div>
+                </div>
+                <button id="btnStartRace" class="btn-primary font-racing text-xl px-8 py-4 rounded-2xl w-full sm:w-auto cursor-pointer">
+                    СТАРТ ПЕРЕГОНІВ 🏁
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- МЕНЮ ПАУЗИ -->
+    <div id="pauseMenu" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div class="jungle-panel rounded-3xl max-w-md w-full p-6 sm:p-8 text-center">
+            <h2 class="font-racing text-3xl text-yellow-400 mb-2">ПАУЗА</h2>
+            <p class="text-emerald-200/80 text-sm mb-6">Перегони призупинено. Готовий повернутися на трасу?</p>
+            <div class="flex flex-col gap-3">
+                <button id="btnResume" class="btn-primary font-racing text-lg py-3.5 rounded-2xl cursor-pointer">
+                    ПРОДОВЖИТИ ▶
+                </button>
+                <button id="btnRestartFromPause" class="bg-emerald-800 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-2xl border border-emerald-500/40 transition cursor-pointer">
+                    ПОЧАТИ ЗАНОВО 🔄
+                </button>
+                <button id="btnToMenuFromPause" class="bg-emerald-950 hover:bg-emerald-900 text-emerald-300 font-semibold py-3 rounded-2xl border border-emerald-700/40 transition cursor-pointer">
+                    ВИБРАТИ ІНШУ СКЛАДНІСТЬ
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ЕКРАН ФІНІШУ -->
+    <div id="finishMenu" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
+        <div class="jungle-panel rounded-3xl max-w-lg w-full p-6 sm:p-8 text-center">
+            <div id="finishBadge" class="inline-block px-4 py-1 rounded-full bg-yellow-500/20 border border-yellow-400 text-yellow-300 font-bold text-xs uppercase tracking-widest mb-2">
+                ФІНІШ!
+            </div>
+            <h2 id="finishTitle" class="font-racing text-3xl sm:text-4xl text-white mb-1">
+                1 МІСЦЕ — ПЕРЕМОГА! 🏆
+            </h2>
+            <p id="finishSubtitle" class="text-emerald-200/80 text-sm mb-6">
+                Рівень складності: Новачок
+            </p>
+
+            <!-- Статистика заїзду -->
+            <div class="grid grid-cols-3 gap-2.5 mb-6">
+                <div class="bg-emerald-950/90 border border-emerald-700/50 rounded-2xl p-3">
+                    <div class="text-[11px] text-emerald-300 uppercase">Загальний час</div>
+                    <div id="statTotalTime" class="font-racing text-lg sm:text-xl text-white mt-1">01:24.5</div>
+                </div>
+                <div class="bg-emerald-950/90 border border-emerald-700/50 rounded-2xl p-3">
+                    <div class="text-[11px] text-emerald-300 uppercase">Найкраще коло</div>
+                    <div id="statBestLap" class="font-racing text-lg sm:text-xl text-cyan-300 mt-1">00:26.1</div>
+                </div>
+                <div class="bg-emerald-950/90 border border-emerald-700/50 rounded-2xl p-3">
+                    <div class="text-[11px] text-emerald-300 uppercase">Дрифт-очки</div>
+                    <div id="statDriftScore" class="font-racing text-lg sm:text-xl text-yellow-400 mt-1">1 450</div>
+                </div>
+            </div>
+
+            <!-- Таблиця результатів усіх гонщиків -->
+            <div id="leaderboard" class="bg-emerald-950/70 rounded-2xl p-3 mb-6 text-left space-y-2 border border-emerald-800/60">
+                <!-- Заповнюється через JS -->
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button id="btnPlayAgain" class="btn-primary font-racing text-lg py-3.5 px-6 rounded-2xl flex-1 cursor-pointer">
+                    ЩЕ РАЗ 🔄
+                </button>
+                <button id="btnChangeDifficulty" class="bg-emerald-800 hover:bg-emerald-700 text-white font-bold py-3.5 px-6 rounded-2xl border border-emerald-500/40 transition flex-1 cursor-pointer">
+                    ІНШИЙ РІВЕНЬ
+                </button>
+            </div>
+        </div>
+    </div>
+
+<script>
+/**
+ * ============================================================================
+ * ЕВАКУАТОР: ДРИФТ У ДЖУНГЛЯХ
+ * Повноцінна 2D гра на HTML5 Canvas, CSS (Tailwind) та чистому JavaScript
+ * ============================================================================
+ */
+
+// --- 1. КОНФІГУРАЦІЯ 5 РІВНІВ СКЛАДНОСТІ ---
+const DIFFICULTY_LEVELS = [
+    {
+        id: 0,
+        name: "1. Новачок",
+        badge: "Легко",
+        badgeColor: "bg-emerald-500/20 text-emerald-300 border-emerald-400/40",
+        desc: "Широка траса, повільні суперники, 2 кола",
+        laps: 2,
+        trackWidth: 230,
+        aiSpeedMult: 0.72,
+        aiAggression: 0.4,
+        driftGripAssist: 0.94,
+        mudCount: 2,
+        trackVariant: 0
+    },
+    {
+        id: 1,
+        name: "2. Аматор",
+        badge: "Помірно",
+        badgeColor: "bg-lime-500/20 text-lime-300 border-lime-400/40",
+        desc: "Середня швидкість ботів, крутіші повороти, 3 кола",
+        laps: 3,
+        trackWidth: 210,
+        aiSpeedMult: 0.84,
+        aiAggression: 0.6,
+        driftGripAssist: 0.91,
+        mudCount: 4,
+        trackVariant: 1
+    },
+    {
+        id: 2,
+        name: "3. Профі",
+        badge: "Середньо",
+        badgeColor: "bg-yellow-500/20 text-yellow-300 border-yellow-400/40",
+        desc: "Швидкі суперники, калюжі бруду, шпильки, 3 кола",
+        laps: 3,
+        trackWidth: 195,
+        aiSpeedMult: 0.93,
+        aiAggression: 0.8,
+        driftGripAssist: 0.89,
+        mudCount: 6,
+        trackVariant: 2
+    },
+    {
+        id: 3,
+        name: "4. Експерт",
+        badge: "Важко",
+        badgeColor: "bg-orange-500/20 text-orange-300 border-orange-400/40",
+        desc: "Агресивні гонщики, складна технічна траса, 4 кола",
+        laps: 4,
+        trackWidth: 182,
+        aiSpeedMult: 1.01,
+        aiAggression: 0.95,
+        driftGripAssist: 0.87,
+        mudCount: 8,
+        trackVariant: 3
+    },
+    {
+        id: 4,
+        name: "5. Легенда джунглів",
+        badge: "Екстрим",
+        badgeColor: "bg-red-500/20 text-red-300 border-red-400/40",
+        desc: "Блискавичні боти, вузька траса, 5 кіл випробувань",
+        laps: 5,
+        trackWidth: 170,
+        aiSpeedMult: 1.08,
+        aiAggression: 1.1,
+        driftGripAssist: 0.85,
+        mudCount: 10,
+        trackVariant: 4
+    }
+];
+
+// --- 2. ЗВУКОВИЙ РУШІЙ (Web Audio API без зовнішніх файлів) ---
+class SoundEngine {
+    constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.engineOsc = null;
+        this.engineGain = null;
+        this.screechGain = null;
+        this.screechFilter = null;
+        this.initialized = false;
+    }
+
+    init() {
+        if (this.initialized) return;
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioCtx();
+
+            // Двигун евакуатора (низький рокіт)
+            this.engineOsc = this.ctx.createOscillator();
+            this.engineOsc.type = 'sawtooth';
+            this.engineOsc.frequency.value = 45;
+
+            const engineFilter = this.ctx.createBiquadFilter();
+            engineFilter.type = 'lowpass';
+            engineFilter.frequency.value = 180;
+
+            this.engineGain = this.ctx.createGain();
+            this.engineGain.gain.value = 0.0;
+
+            this.engineOsc.connect(engineFilter);
+            engineFilter.connect(this.engineGain);
+            this.engineGain.connect(this.ctx.destination);
+            this.engineOsc.start();
+
+            // Вереск шин при дрифті (білий шум через смуговий фільтр)
+            const bufferSize = this.ctx.sampleRate * 2;
+            const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+            const output = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                output[i] = Math.random() * 2 - 1;
+            }
+
+            const whiteNoise = this.ctx.createBufferSource();
+            whiteNoise.buffer = noiseBuffer;
+            whiteNoise.loop = true;
+
+            this.screechFilter = this.ctx.createBiquadFilter();
+            this.screechFilter.type = 'bandpass';
+            this.screechFilter.frequency.value = 1100;
+            this.screechFilter.Q.value = 4.5;
+
+            this.screechGain = this.ctx.createGain();
+            this.screechGain.gain.value = 0.0;
+
+            whiteNoise.connect(this.screechFilter);
+            this.screechFilter.connect(this.screechGain);
+            this.screechGain.connect(this.ctx.destination);
+            whiteNoise.start();
+
+            this.initialized = true;
+        } catch (e) {
+            console.warn("Аудіо не підтримується:", e);
+        }
+    }
+
+    updateCarAudio(speedRatio, isDrifting, isNitro, active) {
+        if (!this.initialized || !this.ctx) return;
+        if (this.muted || !active) {
+            this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+            this.screechGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+            return;
+        }
+
+        if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+
+        const baseFreq = 38 + speedRatio * 75 + (isNitro ? 25 : 0);
+        this.engineOsc.frequency.setTargetAtTime(baseFreq, this.ctx.currentTime, 0.06);
+        this.engineGain.gain.setTargetAtTime(0.05 + speedRatio * 0.06, this.ctx.currentTime, 0.06);
+
+        if (isDrifting && speedRatio > 0.25) {
+            this.screechFilter.frequency.setTargetAtTime(950 + speedRatio * 450, this.ctx.currentTime, 0.05);
+            this.screechGain.gain.setTargetAtTime(0.045, this.ctx.currentTime, 0.05);
+        } else {
+            this.screechGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+        }
+    }
+
+    playBeep(freq = 520, duration = 0.18, type = 'sine') {
+        if (!this.initialized || this.muted || !this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.12, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+    }
+
+    playBump() {
+        this.playBeep(95, 0.14, 'triangle');
+    }
+
+    toggleMute() {
+        this.muted = !this.muted;
+        return this.muted;
+    }
+}
+
+// --- 3. ГЛОБАЛЬНІ ЗМІННІ ТА ІНІЦІАЛІЗАЦІЯ ПОЛОТНА ---
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const minimapCanvas = document.getElementById('minimapCanvas');
+const minimapCtx = minimapCanvas.getContext('2d');
+
+const sound = new SoundEngine();
+
+let selectedDifficulty = DIFFICULTY_LEVELS[0];
+let gameState = 'MENU'; // 'MENU', 'COUNTDOWN', 'RACING', 'PAUSED', 'FINISHED'
+let lastTime = 0;
+let raceTimer = 0;
+let countdownValue = 3;
+let countdownTimer = 0;
+
+// Стан клавіш керування
+const keys = {
+    ArrowUp: false,
+    ArrowDown: false,
+    ArrowLeft: false,
+    ArrowRight: false,
+    Space: false,
+    Shift: false
+};
+
+// Дані траси та оточення джунглів
+let trackPoints = [];
+let trackSpline = [];
+let mudPuddles = [];
+let jungleProps = []; // Дерева, пальми, каміння, папороть
+let skidMarks = [];
+let particles = [];
+let racers = [];
+
+// Камера
+const camera = {
+    x: 0,
+    y: 0,
+    zoom: 1,
+    shake: 0
+};
+
+// --- 4. ГЕНЕРАЦІЯ ТРАСИ ТА ДЖУНГЛІВ ---
+function generateTrack(difficulty) {
+    trackPoints = [];
+    trackSpline = [];
+    mudPuddles = [];
+    jungleProps = [];
+    skidMarks = [];
+    particles = [];
+
+    // Базові контрольні точки замкненого треку в джунглях (змінюються залежно від складності)
+    const variant = difficulty.trackVariant;
+    const baseControlPoints = [
+        { x: 0, y: -900 },
+        { x: 950, y: -900 },
+        { x: 1550, y: -550 },
+        { x: 1650 + variant * 80, y: 150 },
+        { x: 1100, y: 650 + variant * 60 },
+        { x: 550, y: 320 - variant * 50 },
+        { x: 120, y: 850 + variant * 70 },
+        { x: -650, y: 980 },
+        { x: -1350 - variant * 60, y: 550 },
+        { x: -1050, y: -50 + variant * 40 },
+        { x: -1450, y: -580 },
+        { x: -850, y: -920 }
+    ];
+
+    trackPoints = baseControlPoints;
+
+    // Інтерполяція сплайном Катмулла-Рома для плавних поворотів
+    const segmentsPerPoint = 32;
+    const n = trackPoints.length;
+    for (let i = 0; i < n; i++) {
+        const p0 = trackPoints[(i - 1 + n) % n];
+        const p1 = trackPoints[i];
+        const p2 = trackPoints[(i + 1) % n];
+        const p3 = trackPoints[(i + 2) % n];
+
+        for (let s = 0; s < segmentsPerPoint; s++) {
+            const t = s / segmentsPerPoint;
+            const pt = catmullRom(p0, p1, p2, p3, t);
+            trackSpline.push(pt);
+        }
+    }
+
+    // Обчислюємо нормалі та ширину для кожної точки сплайну
+    for (let i = 0; i < trackSpline.length; i++) {
+        const prev = trackSpline[(i - 1 + trackSpline.length) % trackSpline.length];
+        const next = trackSpline[(i + 1) % trackSpline.length];
+        const dx = next.x - prev.x;
+        const dy = next.y - prev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        trackSpline[i].tx = dx / len;
+        trackSpline[i].ty = dy / len;
+        trackSpline[i].nx = -dy / len;
+        trackSpline[i].ny = dx / len;
+        trackSpline[i].width = difficulty.trackWidth;
+    }
+
+    // Додаємо калюжі бруду на трасу (уповільнюють та додають ковзання)
+    for (let m = 0; m < difficulty.mudCount; m++) {
+        const idx = Math.floor(((m + 0.5) / difficulty.mudCount) * trackSpline.length * 0.85 + trackSpline.length * 0.1);
+        const sp = trackSpline[idx % trackSpline.length];
+        const offset = (Math.sin(m * 3.7) * 0.45) * (difficulty.trackWidth * 0.5);
+        mudPuddles.push({
+            x: sp.x + sp.nx * offset,
+            y: sp.y + sp.ny * offset,
+            radius: 34 + (m % 3) * 10
+        });
+    }
+
+    // Генерація густих джунглів навколо траси (дерева, пальми, папороті, валуни)
+    const bounds = 2300;
+    const step = 125;
+    for (let gx = -bounds; gx <= bounds; gx += step) {
+        for (let gy = -bounds; gy <= bounds; gy += step) {
+            const px = gx + (Math.random() - 0.5) * 95;
+            const py = gy + (Math.random() - 0.5) * 95;
+
+            const distInfo = getClosestTrackPoint(px, py);
+            const minSafeDist = difficulty.trackWidth * 0.5 + 68;
+
+            if (distInfo.distance > minSafeDist) {
+                const rand = Math.random();
+                let type = 'tree';
+                let radius = 32 + Math.random() * 22;
+                let solid = true;
+
+                if (rand < 0.35) {
+                    type = 'palm';
+                    radius = 38 + Math.random() * 18;
+                } else if (rand < 0.55) {
+                    type = 'fern';
+                    radius = 24 + Math.random() * 14;
+                    solid = false; // Через папороть можна проїхати
+                } else if (rand < 0.68) {
+                    type = 'rock';
+                    radius = 22 + Math.random() * 16;
+                }
+
+                jungleProps.push({
+                    x: px,
+                    y: py,
+                    type,
+                    radius,
+                    solid,
+                    angle: Math.random() * Math.PI * 2,
+                    hueShift: (Math.random() - 0.5) * 20
+                });
+            }
+        }
+    }
+}
+
+function catmullRom(p0, p1, p2, p3, t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return {
+        x: 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+        y: 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3)
+    };
+}
+
+function getClosestTrackPoint(x, y) {
+    let minDistSq = Infinity;
+    let closestIdx = 0;
+    for (let i = 0; i < trackSpline.length; i++) {
+        const dx = x - trackSpline[i].x;
+        const dy = y - trackSpline[i].y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < minDistSq) {
+            minDistSq = dSq;
+            closestIdx = i;
+        }
+    }
+    return {
+        index: closestIdx,
+        point: trackSpline[closestIdx],
+        distance: Math.sqrt(minDistSq)
+    };
+}
+
+// --- 5. СТВОРЕННЯ ЕВАКУАТОРА ГРАВЦЯ ТА СУПЕРНИКІВ ---
+function createRacers(difficulty) {
+    racers = [];
+    const total = 4;
+
+    // Конфігурації машин: Гравець (евакуатор) + 3 позашляхові суперники
+    const configs = [
+        {
+            name: "Ти (Евакуатор)",
+            isPlayer: true,
+            color: "#f59e0b",      // Помаранчево-жовтий індустріальний евакуатор
+            accent: "#1e293b",
+            type: "towtruck",
+            maxSpeed: 640,
+            accel: 540,
+            turnSpeed: 3.1
+        },
+        {
+            name: "Баггі «Ягуар»",
+            isPlayer: false,
+            color: "#ef4444",
+            accent: "#fef08a",
+            type: "buggy",
+            maxSpeed: 615 * difficulty.aiSpeedMult,
+            accel: 500 * difficulty.aiSpeedMult,
+            turnSpeed: 3.2,
+            aiOffset: -36,
+            aiLookahead: 14
+        },
+        {
+            name: "Джип «Анаконда»",
+            isPlayer: false,
+            color: "#3b82f6",
+            accent: "#dbeafe",
+            type: "jeep",
+            maxSpeed: 630 * difficulty.aiSpeedMult,
+            accel: 490 * difficulty.aiSpeedMult,
+            turnSpeed: 3.0,
+            aiOffset: 34,
+            aiLookahead: 16
+        },
+        {
+            name: "Пікап «Піранья»",
+            isPlayer: false,
+            color: "#a855f7",
+            accent: "#f3e8ff",
+            type: "pickup",
+            maxSpeed: 645 * difficulty.aiSpeedMult,
+            accel: 510 * difficulty.aiSpeedMult,
+            turnSpeed: 2.95,
+            aiOffset: 0,
+            aiLookahead: 18
+        }
+    ];
+
+    // Розставляємо машини на стартовій решітці позаду лінії фінішу (індекс 0)
+    for (let i = 0; i < total; i++) {
+        const cfg = configs[i];
+        const startIdx = (trackSpline.length - 10 - i * 5) % trackSpline.length;
+        const sp = trackSpline[startIdx];
+        const laneOffset = (i % 2 === 0 ? -1 : 1) * 34;
+
+        racers.push({
+            ...cfg,
+            x: sp.x + sp.nx * laneOffset,
+            y: sp.y + sp.ny * laneOffset,
+            vx: 0,
+            vy: 0,
+            angle: Math.atan2(sp.ty, sp.tx),
+            angularVel: 0,
+            speed: 0,
+            isDrifting: false,
+            driftAngle: 0,
+            currentDriftScore: 0,
+            driftMultiplier: 1,
+            totalDriftScore: 0,
+            nitro: 35, // Початковий запас нітро
+            usingNitro: false,
+            lap: 1,
+            lastSplineIdx: startIdx,
+            maxReachedIdx: 0,
+            passedHalfway: false,
+            totalProgress: - (10 + i * 5),
+            finished: false,
+            finishTime: 0,
+            lapStartTime: 0,
+            bestLapTime: Infinity,
+            wrongWay: false,
+            width: cfg.type === 'towtruck' ? 32 : 28,
+            length: cfg.type === 'towtruck' ? 62 : 48
+        });
+    }
+}
+
+// --- 6. ФІЗИКА РУХУ, ДРИФТУ ТА ШТУЧНОГО ІНТЕЛЕКТУ ---
+function updateRacers(dt) {
+    const totalSpline = trackSpline.length;
+
+    for (let i = 0; i < racers.length; i++) {
+        const car = racers[i];
+
+        // Якщо перегони ще не почалися (відлік), машини стоять на місці
+        if (gameState !== 'RACING') continue;
+
+        let throttle = 0;
+        let brake = 0;
+        let steer = 0;
+        let handbrake = false;
+
+        if (car.isPlayer && !car.finished) {
+            if (keys.ArrowUp) throttle = 1;
+            if (keys.ArrowDown) brake = 1;
+            if (keys.ArrowLeft) steer -= 1;
+            if (keys.ArrowRight) steer += 1;
+            if (keys.Space || keys.Shift) handbrake = true;
+        } else {
+            // Керування ШІ (боти або автопілот після фінішу гравця)
+            const aiInput = computeAIControls(car, i);
+            throttle = aiInput.throttle;
+            brake = aiInput.brake;
+            steer = aiInput.steer;
+            handbrake = aiInput.handbrake;
+        }
+
+        // Перевірка поверхні під колесами (траса, бруд чи узбіччя джунглів)
+        const trackInfo = getClosestTrackPoint(car.x, car.y);
+        const halfWidth = trackInfo.point.width * 0.5;
+        const isOffRoad = trackInfo.distance > halfWidth;
+
+        let inMud = false;
+        for (let m = 0; m < mudPuddles.length; m++) {
+            const mud = mudPuddles[m];
+            if (Math.hypot(car.x - mud.x, car.y - mud.y) < mud.radius) {
+                inMud = true;
+                break;
+            }
+        }
+
+        // Вектор напрямку носа машини та боковий вектор
+        const forwardX = Math.cos(car.angle);
+        const forwardY = Math.sin(car.angle);
+        const rightX = -forwardY;
+        const rightY = forwardX;
+
+        // Проекція швидкості на локальні осі авто
+        let forwardSpeed = car.vx * forwardX + car.vy * forwardY;
+        let lateralSpeed = car.vx * rightX + car.vy * rightY;
+
+        // Активація Нітро (автоматично при натисканні газу, якщо накопичено > 65% або після дрифту)
+        if (car.isPlayer) {
+            if (throttle > 0 && car.nitro >= 99) {
+                car.usingNitro = true;
+            }
+            if (car.usingNitro) {
+                car.nitro -= dt * 32;
+                if (car.nitro <= 0) {
+                    car.nitro = 0;
+                    car.usingNitro = false;
+                }
+            }
+        }
+
+        // Коефіцієнти зчеплення та швидкості залежно від поверхні
+        let surfaceSpeedMult = 1.0;
+        let surfaceGrip = 0.92;
+
+        if (isOffRoad) {
+            surfaceSpeedMult = 0.62;
+            surfaceGrip = 0.86;
+        } else if (inMud) {
+            surfaceSpeedMult = 0.72;
+            surfaceGrip = 0.78;
+        }
+
+        const nitroBoost = car.usingNitro ? 1.28 : 1.0;
+        const effectiveMaxSpeed = car.maxSpeed * surfaceSpeedMult * nitroBoost;
+
+        // Прискорення та гальмування / задній хід
+        if (throttle > 0) {
+            forwardSpeed += car.accel * nitroBoost * dt;
+        }
+        if (brake > 0) {
+            if (forwardSpeed > 25) {
+                forwardSpeed -= car.accel * 1.45 * dt; // Гальмування
+            } else {
+                forwardSpeed -= car.accel * 0.65 * dt; // Задній хід
+            }
+        }
+
+        // Опір коченню та аеродинамічний опір
+        forwardSpeed *= Math.pow(0.985, dt * 60);
+        forwardSpeed = Math.max(-effectiveMaxSpeed * 0.4, Math.min(effectiveMaxSpeed, forwardSpeed));
+
+        // --- МЕХАНІКА ДРИФТУ ---
+        const speedFactor = Math.min(1, Math.abs(forwardSpeed) / 160);
+        const reverseSign = forwardSpeed >= -5 ? 1 : -1;
+
+        if (handbrake && Math.abs(forwardSpeed) > 150 && Math.abs(steer) > 0) {
+            car.isDrifting = true;
+            // Зменшуємо бокове зчеплення, щоб задню вісь евакуатора заносило
+            const gripFactor = car.isPlayer ? selectedDifficulty.driftGripAssist : 0.90;
+            lateralSpeed *= Math.pow(gripFactor, dt * 60);
+            // Збільшуємо кутову швидкість повороту під час дрифту
+            car.angle += steer * car.turnSpeed * 1.32 * speedFactor * reverseSign * dt;
+            // Додаємо легкий імпульс заносу
+            lateralSpeed -= steer * 110 * dt;
+        } else {
+            car.isDrifting = Math.abs(lateralSpeed) > 85 && Math.abs(forwardSpeed) > 170;
+            // Нормальне зчеплення шин із дорогою
+            lateralSpeed *= Math.pow(surfaceGrip * 0.82, dt * 60);
+            car.angle += steer * car.turnSpeed * speedFactor * reverseSign * dt;
+        }
+
+        // Нарахування очок дрифту та зарядка Нітро для гравця
+        if (car.isPlayer && !car.finished) {
+            if (car.isDrifting && !isOffRoad) {
+                const driftIntensity = Math.min(3, Math.abs(lateralSpeed) / 95);
+                car.currentDriftScore += dt * 260 * driftIntensity;
+                car.driftMultiplier = Math.min(5, 1 + Math.floor(car.currentDriftScore / 350));
+                car.nitro = Math.min(100, car.nitro + dt * 16 * driftIntensity);
+            } else if (car.currentDriftScore > 0) {
+                // Фіксуємо очки дрифту при виході із заносу
+                const earned = Math.round(car.currentDriftScore * car.driftMultiplier);
+                car.totalDriftScore += earned;
+                car.currentDriftScore = 0;
+                car.driftMultiplier = 1;
+            }
+        }
+
+        // Відновлюємо світовий вектор швидкості
+        car.vx = forwardX * forwardSpeed + rightX * lateralSpeed;
+        car.vy = forwardY * forwardSpeed + rightY * lateralSpeed;
+        car.speed = Math.hypot(car.vx, car.vy);
+
+        // Оновлення координат
+        car.x += car.vx * dt;
+        car.y += car.vy * dt;
+
+        // Візуальні ефекти: сліди шин та дим/пил
+        spawnCarEffects(car, isOffRoad, inMud);
+
+        // Зіткнення з деревами та камінням джунглів
+        resolveJungleCollisions(car);
+
+        // Оновлення прогресу на трасі та підрахунок кіл
+        updateLapProgress(car, trackInfo.index);
+    }
+
+    // Зіткнення машин між собою
+    resolveCarToCarCollisions();
+
+    // Сортування гонщиків за поточною позицією в перегонах
+    racers.sort((a, b) => {
+        if (a.finished && b.finished) return a.finishTime - b.finishTime;
+        if (a.finished) return -1;
+        if (b.finished) return 1;
+        return b.totalProgress - a.totalProgress;
+    });
+}
+
+function computeAIControls(car, index) {
+    const totalSpline = trackSpline.length;
+    const lookahead = car.aiLookahead || 15;
+    const targetIdx = (car.lastSplineIdx + lookahead) % totalSpline;
+    const targetPt = trackSpline[targetIdx];
+
+    // Кожен бот тримається своєї траєкторії
+    const tx = targetPt.x + targetPt.nx * (car.aiOffset || 0);
+    const ty = targetPt.y + targetPt.ny * (car.aiOffset || 0);
+
+    const desiredAngle = Math.atan2(ty - car.y, tx - car.x);
+    let angleDiff = normalizeAngle(desiredAngle - car.angle);
+
+    let steer = 0;
+    if (angleDiff > 0.08) steer = 1;
+    else if (angleDiff < -0.08) steer = -1;
+    else steer = angleDiff * 6;
+
+    // Якщо поворот дуже крутий — бот пригальмовує або злегка дрифтує
+    const sharpTurn = Math.abs(angleDiff) > 0.65;
+    const throttle = sharpTurn && car.speed > 380 ? 0.45 : 1.0;
+    const handbrake = Math.abs(angleDiff) > 0.85 && car.speed > 340;
+
+    return { throttle, brake: 0, steer, handbrake };
+}
+
+function normalizeAngle(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+}
+
+function spawnCarEffects(car, isOffRoad, inMud) {
+    const backX = car.x - Math.cos(car.angle) * (car.length * 0.42);
+    const backY = car.y - Math.sin(car.angle) * (car.length * 0.42);
+    const sideX = -Math.sin(car.angle) * (car.width * 0.38);
+    const sideY = Math.cos(car.angle) * (car.width * 0.38);
+
+    // Сліди шин на асфальті/ґрунті під час дрифту або на бездоріжжі
+    if ((car.isDrifting || isOffRoad || inMud) && car.speed > 110) {
+        skidMarks.push({
+            x1: backX + sideX,
+            y1: backY + sideY,
+            x2: backX - sideX,
+            y2: backY - sideY,
+            color: inMud ? 'rgba(68, 43, 21, 0.55)' : (isOffRoad ? 'rgba(38, 64, 27, 0.45)' : 'rgba(20, 20, 20, 0.42)'),
+            life: 1.0
+        });
+        if (skidMarks.length > 550) skidMarks.shift();
+    }
+
+    // Дим з-під коліс при дрифті або вогонь з вихлопної при Нітро
+    if (car.isDrifting && car.speed > 140 && Math.random() < 0.75) {
+        particles.push({
+            x: backX + (Math.random() - 0.5) * 16,
+            y: backY + (Math.random() - 0.5) * 16,
+            vx: (Math.random() - 0.5) * 35,
+            vy: (Math.random() - 0.5) * 35,
+            size: 7 + Math.random() * 8,
+            color: inMud ? 'rgba(120, 82, 48, 0.65)' : (isOffRoad ? 'rgba(134, 168, 92, 0.6)' : 'rgba(235, 240, 235, 0.55)'),
+            life: 0.55,
+            maxLife: 0.55
+        });
+    }
+
+    if (car.usingNitro && Math.random() < 0.9) {
+        particles.push({
+            x: backX - Math.cos(car.angle) * 8,
+            y: backY - Math.sin(car.angle) * 8,
+            vx: -Math.cos(car.angle) * 120 + (Math.random() - 0.5) * 40,
+            vy: -Math.sin(car.angle) * 120 + (Math.random() - 0.5) * 40,
+            size: 6 + Math.random() * 5,
+            color: Math.random() < 0.5 ? 'rgba(56, 189, 248, 0.9)' : 'rgba(250, 204, 21, 0.9)',
+            life: 0.25,
+            maxLife: 0.25
+        });
+    }
+}
+
+function resolveJungleCollisions(car) {
+    const carRadius = car.width * 0.55;
+    for (let i = 0; i < jungleProps.length; i++) {
+        const prop = jungleProps[i];
+        if (!prop.solid) continue;
+
+        const dx = car.x - prop.x;
+        const dy = car.y - prop.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = carRadius + prop.radius * 0.75;
+
+        if (dist < minDist && dist > 0.001) {
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const overlap = minDist - dist;
+
+            car.x += nx * overlap;
+            car.y += ny * overlap;
+
+            // Відскок та втрата швидкості при ударі об дерево/камінь
+            const dot = car.vx * nx + car.vy * ny;
+            if (dot < 0) {
+                car.vx -= 1.4 * dot * nx;
+                car.vy -= 1.4 * dot * ny;
+                car.vx *= 0.75;
+                car.vy *= 0.75;
+
+                if (car.isPlayer && Math.abs(dot) > 120) {
+                    camera.shake = Math.min(12, Math.abs(dot) * 0.03);
+                    sound.playBump();
+                }
+            }
+        }
+    }
+}
+
+function resolveCarToCarCollisions() {
+    for (let i = 0; i < racers.length; i++) {
+        for (let j = i + 1; j < racers.length; j++) {
+            const c1 = racers[i];
+            const c2 = racers[j];
+            const dx = c2.x - c1.x;
+            const dy = c2.y - c1.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = (c1.width + c2.width) * 0.55;
+
+            if (dist < minDist && dist > 0.001) {
+                const nx = dx / dist;
+                const ny = dy / dist;
+                const overlap = (minDist - dist) * 0.5;
+
+                // Евакуатор важчий за легкі баггі, тому менше відлітає при зіткненні
+                const m1 = c1.type === 'towtruck' ? 0.35 : 0.55;
+                const m2 = c2.type === 'towtruck' ? 0.35 : 0.55;
+
+                c1.x -= nx * overlap * m1 * 2;
+                c1.y -= ny * overlap * m1 * 2;
+                c2.x += nx * overlap * m2 * 2;
+                c2.y += ny * overlap * m2 * 2;
+
+                const rvx = c2.vx - c1.vx;
+                const rvy = c2.vy - c1.vy;
+                const velAlongNormal = rvx * nx + rvy * ny;
+
+                if (velAlongNormal < 0) {
+                    const impulse = -1.2 * velAlongNormal;
+                    c1.vx -= impulse * nx * m1;
+                    c1.vy -= impulse * ny * m1;
+                    c2.vx += impulse * nx * m2;
+                    c2.vy += impulse * ny * m2;
+
+                    if ((c1.isPlayer || c2.isPlayer) && Math.abs(velAlongNormal) > 90) {
+                        sound.playBump();
+                        camera.shake = 6;
+                    }
+                }
+            }
+        }
+    }
+}
+
+function updateLapProgress(car, currentIdx) {
+    const total = trackSpline.length;
+    const prevIdx = car.lastSplineIdx;
+
+    // Перевірка напрямку руху відносно траси
+    const sp = trackSpline[currentIdx];
+    const dotDir = Math.cos(car.angle) * sp.tx + Math.sin(car.angle) * sp.ty;
+    car.wrongWay = dotDir < -0.35 && car.speed > 70;
+
+    // Відстежуємо проходження середини кола (чекпоїнт проти зрізання траси)
+    if (currentIdx > total * 0.4 && currentIdx < total * 0.65) {
+        car.passedHalfway = true;
+    }
+
+    // Перетин лінії фінішу вперед
+    if (prevIdx > total * 0.85 && currentIdx < total * 0.15) {
+        if (car.passedHalfway) {
+            const lapDuration = raceTimer - car.lapStartTime;
+            if (lapDuration < car.bestLapTime && car.lap >= 1) {
+                car.bestLapTime = lapDuration;
+            }
+            car.lapStartTime = raceTimer;
+            car.passedHalfway = false;
+
+            if (car.lap >= selectedDifficulty.laps && !car.finished) {
+                car.finished = true;
+                car.finishTime = raceTimer;
+                if (car.isPlayer) {
+                    // Додаємо незавершені очки дрифту
+                    if (car.currentDriftScore > 0) {
+                        car.totalDriftScore += Math.round(car.currentDriftScore * car.driftMultiplier);
+                        car.currentDriftScore = 0;
+                    }
+                    setTimeout(showFinishScreen, 900);
+                }
+            } else {
+                car.lap++;
+                if (car.isPlayer) {
+                    sound.playBeep(740, 0.25, 'sine');
+                    showCenterAlert(car.lap === selectedDifficulty.laps ? "ФІНАЛЬНЕ КОЛО! 🔥" : `КОЛО ${car.lap} / ${selectedDifficulty.laps}`, "bg-emerald-600/90");
+                }
+            }
+        }
+    }
+
+    car.lastSplineIdx = currentIdx;
+    // Загальний прогрес для визначення місця в таблиці
+    const normalizedIdx = (currentIdx > total * 0.8 && !car.passedHalfway && car.lap === 1)
+        ? currentIdx - total
+        : currentIdx;
+    car.totalProgress = (car.lap - 1) * total + normalizedIdx;
+}
+
+// --- 7. РЕНДЕРИНГ СВІТУ ДЖУНГЛІВ, ТРАСИ ТА ЕВАКУАТОРА ---
+function render(dt) {
+    const w = canvas.width;
+    const h = canvas.height;
+
+    // Оновлюємо камеру за евакуатором гравця
+    const player = racers.find(r => r.isPlayer) || racers[0];
+    if (player) {
+        const targetCamX = player.x + player.vx * 0.22;
+        const targetCamY = player.y + player.vy * 0.22;
+        camera.x += (targetCamX - camera.x) * Math.min(1, dt * 8);
+        camera.y += (targetCamY - camera.y) * Math.min(1, dt * 8);
+    }
+
+    let shakeX = 0, shakeY = 0;
+    if (camera.shake > 0) {
+        shakeX = (Math.random() - 0.5) * camera.shake;
+        shakeY = (Math.random() - 0.5) * camera.shake;
+        camera.shake *= Math.pow(0.85, dt * 60);
+        if (camera.shake < 0.2) camera.shake = 0;
+    }
+
+    // Фон джунглів (насичена тропічна трава з текстурною сіткою)
+    ctx.fillStyle = '#13331d';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.translate(w * 0.5 - camera.x + shakeX, h * 0.5 - camera.y + shakeY);
+
+    // Малюємо фонові плями трави та річку джунглів на краю мапи
+    drawJungleGround();
+
+    // Малюємо дорогу (узбіччя, полотно, розмітку та лінію старт/фініш)
+    drawRaceTrack();
+
+    // Малюємо калюжі бруду
+    for (let m = 0; m < mudPuddles.length; m++) {
+        const mud = mudPuddles[m];
+        ctx.fillStyle = '#4a2e16';
+        ctx.beginPath();
+        ctx.arc(mud.x, mud.y, mud.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#5c3a1d';
+        ctx.beginPath();
+        ctx.arc(mud.x - 5, mud.y - 4, mud.radius * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Малюємо сліди шин (skid marks)
+    for (let i = 0; i < skidMarks.length; i++) {
+        const sm = skidMarks[i];
+        ctx.fillStyle = sm.color;
+        ctx.beginPath();
+        ctx.arc(sm.x1, sm.y1, 4.2, 0, Math.PI * 2);
+        ctx.arc(sm.x2, sm.y2, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Малюємо низькі папороті під машинами
+    for (let i = 0; i < jungleProps.length; i++) {
+        const p = jungleProps[i];
+        if (!p.solid) drawJungleProp(p);
+    }
+
+    // Малюємо автомобілі (спочатку суперників, потім евакуатор гравця)
+    const sortedForDraw = [...racers].sort((a, b) => (a.isPlayer ? 1 : -1));
+    for (let i = 0; i < sortedForDraw.length; i++) {
+        drawVehicle(sortedForDraw[i]);
+    }
+
+    // Малюємо частинки диму та полум'я Нітро
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+        }
+        const alpha = pt.life / pt.maxLife;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size * (1.4 - alpha * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Малюємо високі крони дерев джунглів та валуни поверх шару дороги
+    for (let i = 0; i < jungleProps.length; i++) {
+        const p = jungleProps[i];
+        if (p.solid) drawJungleProp(p);
+    }
+
+    ctx.restore();
+
+    // Оновлюємо міні-карту
+    drawMinimap();
+}
+
+function drawJungleGround() {
+    // Декоративна тропічна річка на південному сході джунглів
+    ctx.strokeStyle = '#0e7490';
+    ctx.lineWidth = 260;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(1200, 1750);
+    ctx.quadraticCurveTo(2100, 1100, 2350, -300);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#06b6d4';
+    ctx.lineWidth = 170;
+    ctx.stroke();
+
+    // Плями моху та сонячних прогалин
+    const gridSize = 400;
+    const startX = Math.floor((camera.x - canvas.width) / gridSize) * gridSize;
+    const endX = camera.x + canvas.width;
+    const startY = Math.floor((camera.y - canvas.height) / gridSize) * gridSize;
+    const endY = camera.y + canvas.height;
+
+    for (let x = startX; x <= endX; x += gridSize) {
+        for (let y = startY; y <= endY; y += gridSize) {
+            const hash = Math.abs(Math.sin(x * 12.9898 + y * 78.233));
+            ctx.fillStyle = hash > 0.5 ? 'rgba(22, 101, 52, 0.35)' : 'rgba(10, 36, 19, 0.35)';
+            ctx.beginPath();
+            ctx.arc(x + 120, y + 120, 140, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+}
+
+function drawRaceTrack() {
+    if (trackSpline.length < 2) return;
+    const width = selectedDifficulty.trackWidth;
+
+    // 1. Зовнішнє піщано-дерев'яне узбіччя
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#78552b';
+    ctx.lineWidth = width + 28;
+    traceTrackPath();
+    ctx.stroke();
+
+    // 2. Червоно-білі поребрики на поворотах
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = width + 12;
+    ctx.setLineDash([28, 28]);
+    traceTrackPath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 3. Основне полотно траси (укочений тропічний асфальт/ґрунт)
+    ctx.strokeStyle = '#333b38';
+    ctx.lineWidth = width;
+    traceTrackPath();
+    ctx.stroke();
+
+    // 4. Внутрішня колія та центральна пунктирна лінія
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([30, 35]);
+    traceTrackPath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 5. Лінія СТАРТ / ФІНІШ (шахова розмітка)
+    const startPt = trackSpline[0];
+    ctx.save();
+    ctx.translate(startPt.x, startPt.y);
+    ctx.rotate(Math.atan2(startPt.ty, startPt.tx));
+
+    const rows = 2;
+    const cols = Math.floor(width / 16);
+    const cellSize = width / cols;
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            ctx.fillStyle = (r + c) % 2 === 0 ? '#ffffff' : '#111827';
+            ctx.fillRect(-cellSize + r * cellSize, -width * 0.5 + c * cellSize, cellSize, cellSize);
+        }
+    }
+    ctx.restore();
+}
+
+function traceTrackPath() {
+    ctx.beginPath();
+    ctx.moveTo(trackSpline[0].x, trackSpline[0].y);
+    for (let i = 1; i < trackSpline.length; i++) {
+        ctx.lineTo(trackSpline[i].x, trackSpline[i].y);
+    }
+    ctx.closePath();
+}
+
+function drawJungleProp(prop) {
+    // Відсікаємо об'єкти поза екраном для високого FPS
+    if (Math.abs(prop.x - camera.x) > canvas.width * 0.75 || Math.abs(prop.y - camera.y) > canvas.height * 0.75) {
+        return;
+    }
+
+    ctx.save();
+    ctx.translate(prop.x, prop.y);
+    ctx.rotate(prop.angle);
+
+    if (prop.type === 'tree') {
+        // Тінь дерева
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.beginPath();
+        ctx.arc(8, 10, prop.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Пишна крона тропічного дерева
+        ctx.fillStyle = '#15803d';
+        ctx.beginPath();
+        ctx.arc(0, 0, prop.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.arc(-prop.radius * 0.22, -prop.radius * 0.22, prop.radius * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+    } else if (prop.type === 'palm') {
+        // Тінь пальми
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.beginPath();
+        ctx.arc(10, 12, prop.radius * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Листя пальми (6 розлогих гілок)
+        const leaves = 6;
+        for (let l = 0; l < leaves; l++) {
+            ctx.save();
+            ctx.rotate((l * Math.PI * 2) / leaves);
+            ctx.fillStyle = l % 2 === 0 ? '#16a34a' : '#4ade80';
+            ctx.beginPath();
+            ctx.ellipse(prop.radius * 0.55, 0, prop.radius * 0.65, prop.radius * 0.22, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        // Кокоси в центрі
+        ctx.fillStyle = '#713f12';
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.fill();
+    } else if (prop.type === 'fern') {
+        ctx.fillStyle = '#15803d';
+        for (let f = 0; f < 5; f++) {
+            ctx.save();
+            ctx.rotate((f * Math.PI * 2) / 5);
+            ctx.beginPath();
+            ctx.ellipse(prop.radius * 0.4, 0, prop.radius * 0.5, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+    } else if (prop.type === 'rock') {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.beginPath();
+        ctx.arc(5, 6, prop.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#57534e';
+        ctx.beginPath();
+        ctx.arc(0, 0, prop.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#78716c';
+        ctx.beginPath();
+        ctx.arc(-4, -4, prop.radius * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    ctx.restore();
+}
+
+function drawVehicle(car) {
+    ctx.save();
+    ctx.translate(car.x, car.y);
+    ctx.rotate(car.angle);
+
+    const w = car.length;
+    const h = car.width;
+
+    // Тінь під автомобілем
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.5 + 5, -h * 0.5 + 6, w, h, 6);
+    ctx.fill();
+
+    // Колеса (4 або 6 коліс для евакуатора)
+    ctx.fillStyle = '#0f172a';
+    const wheelOffsets = car.type === 'towtruck'
+        ? [-w * 0.34, -w * 0.14, w * 0.30]
+        : [-w * 0.30, w * 0.28];
+
+    for (const wx of wheelOffsets) {
+        ctx.fillRect(wx - 6, -h * 0.56, 12, 5);
+        ctx.fillRect(wx - 6, h * 0.56 - 5, 12, 5);
+    }
+
+    if (car.type === 'towtruck') {
+        // --- ДЕТАЛЬНИЙ ЕВАКУАТОР ГРАВЦЯ ---
+        // Задня платформа (евакуаторний майданчик)
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.roundRect(-w * 0.5, -h * 0.48, w * 0.62, h * 0.96, 4);
+        ctx.fill();
+
+        // Жовто-чорні захисні смуги по краях платформи
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(-w * 0.48, -h * 0.44, w * 0.56, h * 0.88);
+
+        // Стріла крана та лебідка з гаком на платформі
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.05, 0);
+        ctx.lineTo(-w * 0.56, 0);
+        ctx.stroke();
+
+        // Буксирувальний гак ззаду
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(-w * 0.58, 0, 4, 0, Math.PI * 1.5);
+        ctx.stroke();
+
+        // Передня кабіна евакуатора
+        ctx.fillStyle = car.color;
+        ctx.beginPath();
+        ctx.roundRect(w * 0.08, -h * 0.48, w * 0.42, h * 0.96, 6);
+        ctx.fill();
+
+        // Лобове скло кабіни
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.roundRect(w * 0.24, -h * 0.38, w * 0.16, h * 0.76, 3);
+        ctx.fill();
+
+        // Проблисковий маячок на даху кабіни
+        const beaconOn = Math.floor(performance.now() / 180) % 2 === 0;
+        ctx.fillStyle = beaconOn ? '#facc15' : '#ea580c';
+        ctx.fillRect(w * 0.12, -h * 0.32, 5, h * 0.64);
+    } else {
+        // --- СУПЕРНИКИ (ПОЗАШЛЯХОВИКИ / БАГГІ) ---
+        ctx.fillStyle = car.color;
+        ctx.beginPath();
+        ctx.roundRect(-w * 0.5, -h * 0.48, w, h * 0.96, 7);
+        ctx.fill();
+
+        // Кабіна / дах
+        ctx.fillStyle = car.accent;
+        ctx.beginPath();
+        ctx.roundRect(-w * 0.18, -h * 0.36, w * 0.44, h * 0.72, 4);
+        ctx.fill();
+
+        // Лобове скло
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(w * 0.14, -h * 0.32, w * 0.14, h * 0.64);
+    }
+
+    // Передні фари (світяться)
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(w * 0.47, -h * 0.38, 3, 6);
+    ctx.fillRect(w * 0.47, h * 0.38 - 6, 3, 6);
+
+    // Задні стоп-сигнали
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(-w * 0.5, -h * 0.40, 3, 6);
+    ctx.fillRect(-w * 0.5, h * 0.40 - 6, 3, 6);
+
+    ctx.restore();
+}
+
+function drawMinimap() {
+    const mw = minimapCanvas.width;
+    const mh = minimapCanvas.height;
+    minimapCtx.clearRect(0, 0, mw, mh);
+
+    if (trackSpline.length === 0) return;
+
+    const scale = 0.028;
+    const cx = mw * 0.5;
+    const cy = mh * 0.5;
+
+    // Контур траси на міні-карті
+    minimapCtx.strokeStyle = 'rgba(167, 243, 208, 0.45)';
+    minimapCtx.lineWidth = 6;
+    minimapCtx.beginPath();
+    for (let i = 0; i < trackSpline.length; i += 4) {
+        const pt = trackSpline[i];
+        const mx = cx + pt.x * scale;
+        const my = cy + pt.y * scale;
+        if (i === 0) minimapCtx.moveTo(mx, my);
+        else minimapCtx.lineTo(mx, my);
+    }
+    minimapCtx.closePath();
+    minimapCtx.stroke();
+
+    // Позначки всіх машин
+    for (let i = 0; i < racers.length; i++) {
+        const r = racers[i];
+        const rx = cx + r.x * scale;
+        const ry = cy + r.y * scale;
+        minimapCtx.fillStyle = r.isPlayer ? '#facc15' : r.color;
+        minimapCtx.beginPath();
+        minimapCtx.arc(rx, ry, r.isPlayer ? 4.5 : 3, 0, Math.PI * 2);
+        minimapCtx.fill();
+    }
+}
+
+// --- 8. ОНОВЛЕННЯ ІНТЕРФЕЙСУ (HUD) ---
+function updateHUD() {
+    const playerIdx = racers.findIndex(r => r.isPlayer);
+    const player = racers[playerIdx];
+    if (!player) return;
+
+    document.getElementById('hudPos').textContent = playerIdx + 1;
+    document.getElementById('hudLap').textContent = Math.min(player.lap, selectedDifficulty.laps);
+    document.getElementById('hudTotalLaps').textContent = selectedDifficulty.laps;
+    document.getElementById('hudTime').textContent = formatTime(raceTimer);
+
+    const kmh = Math.round(player.speed * 0.26);
+    document.getElementById('hudSpeed').textContent = kmh;
+
+    const nitroPct = Math.round(player.nitro);
+    document.getElementById('hudNitroPct').textContent = `${nitroPct}%`;
+    document.getElementById('hudNitroBar').style.width = `${nitroPct}%`;
+
+    document.getElementById('hudTotalDrift').textContent = player.totalDriftScore.toLocaleString('uk-UA');
+
+    // Банер активного дрифту
+    const driftBanner = document.getElementById('driftBanner');
+    if (player.currentDriftScore > 25) {
+        driftBanner.style.opacity = '1';
+        document.getElementById('hudCurrentDrift').textContent = Math.round(player.currentDriftScore);
+        document.getElementById('hudDriftMult').textContent = `x${player.driftMultiplier}`;
+    } else {
+        driftBanner.style.opacity = '0';
+    }
+
+    // Попередження про рух у зворотному напрямку
+    if (player.wrongWay) {
+        showCenterAlert("⚠️ ЗВОРОТНИЙ НАПРЯМОК!", "bg-red-600/90");
+    }
+}
+
+let alertTimeout = null;
+function showCenterAlert(text, bgClass) {
+    const el = document.getElementById('centerAlert');
+    const txt = document.getElementById('centerAlertText');
+    txt.textContent = text;
+    txt.className = `font-racing text-xl sm:text-3xl px-6 py-2 rounded-2xl text-white border-2 border-yellow-300 shadow-2xl ${bgClass}`;
+    el.style.opacity = '1';
+    el.style.transform = 'scale(1)';
+
+    clearTimeout(alertTimeout);
+    alertTimeout = setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'scale(0.9)';
+    }, 1400);
+}
+
+function formatTime(sec) {
+    if (!isFinite(sec) || sec <= 0) return "00:00.0";
+    const mins = Math.floor(sec / 60);
+    const secs = Math.floor(sec % 60);
+    const tenths = Math.floor((sec * 10) % 10);
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+}
+
+// --- 9. УПРАВЛІННЯ СТАНАМИ ГРИ (МЕНЮ, СТАРТ, ПАУЗА, ФІНІШ) ---
+function initDifficultyMenu() {
+    const container = document.getElementById('difficultyList');
+    container.innerHTML = '';
+
+    DIFFICULTY_LEVELS.forEach(lvl => {
+        const btn = document.createElement('button');
+        btn.className = `btn-difficulty text-left p-3.5 rounded-2xl border-2 border-emerald-700/50 bg-emerald-950/80 cursor-pointer ${lvl.id === selectedDifficulty.id ? 'active' : ''}`;
+        btn.innerHTML = `
+            <div class="flex items-center justify-between mb-1">
+                <span class="font-racing text-base sm:text-lg text-white">${lvl.name}</span>
+                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${lvl.badgeColor}">${lvl.badge}</span>
+            </div>
+            <p class="text-xs text-emerald-200/80">${lvl.desc}</p>
+        `;
+        btn.addEventListener('click', () => {
+            selectedDifficulty = lvl;
+            initDifficultyMenu();
+        });
+        container.appendChild(btn);
+    });
+}
+
+function startRace() {
+    sound.init();
+    generateTrack(selectedDifficulty);
+    createRacers(selectedDifficulty);
+
+    raceTimer = 0;
+    countdownValue = 3;
+    countdownTimer = 0;
+    gameState = 'COUNTDOWN';
+
+    // Камера одразу на гравця
+    const player = racers.find(r => r.isPlayer);
+    camera.x = player.x;
+    camera.y = player.y;
+
+    document.getElementById('mainMenu').classList.add('hidden');
+    document.getElementById('pauseMenu').classList.add('hidden');
+    document.getElementById('finishMenu').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+
+    const cdOverlay = document.getElementById('countdownOverlay');
+    const cdText = document.getElementById('countdownText');
+    cdOverlay.classList.remove('hidden');
+    cdText.textContent = '3';
+    sound.playBeep(440, 0.2);
+}
+
+function showFinishScreen() {
+    gameState = 'FINISHED';
+    sound.updateCarAudio(0, false, false, false);
+    sound.playBeep(660, 0.4, 'triangle');
+
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('finishMenu').classList.remove('hidden');
+
+    const playerPos = racers.findIndex(r => r.isPlayer) + 1;
+    const player = racers.find(r => r.isPlayer);
+
+    const titles = [
+        "1 МІСЦЕ — ПЕРЕМОГА! 🏆",
+        "2 МІСЦЕ — СРІБНИЙ ПРИЗЕР! 🥈",
+        "3 МІСЦЕ — БРОНЗА ДЖУНГЛІВ! 🥉",
+        "4 МІСЦЕ — СПРОБУЙ ЩЕ РАЗ! 🌴"
+    ];
+
+    document.getElementById('finishTitle').textContent = titles[playerPos - 1] || "ФІНІШ!";
+    document.getElementById('finishSubtitle').textContent = `Рівень складності: ${selectedDifficulty.name}`;
+    document.getElementById('statTotalTime').textContent = formatTime(player.finishTime || raceTimer);
+    document.getElementById('statBestLap').textContent = formatTime(player.bestLapTime);
+    document.getElementById('statDriftScore').textContent = player.totalDriftScore.toLocaleString('uk-UA');
+
+    // Таблиця всіх 4 гонщиків
+    const lb = document.getElementById('leaderboard');
+    lb.innerHTML = '';
+    racers.forEach((r, idx) => {
+        const row = document.createElement('div');
+        row.className = `flex items-center justify-between px-3 py-2 rounded-xl text-sm ${r.isPlayer ? 'bg-yellow-500/20 border border-yellow-400/50 font-bold text-yellow-200' : 'text-emerald-100'}`;
+        row.innerHTML = `
+            <div class="flex items-center gap-2.5">
+                <span class="font-racing text-base w-5">${idx + 1}.</span>
+                <span class="w-3 h-3 rounded-full inline-block" style="background:${r.color}"></span>
+                <span>${r.name}</span>
+            </div>
+            <span class="font-mono text-xs">${r.finished ? formatTime(r.finishTime) : 'На трасі...'}</span>
+        `;
+        lb.appendChild(row);
+    });
+}
+
+// --- 10. ГОЛОВНИЙ ІГРОВИЙ ЦИКЛ ---
+function gameLoop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+    lastTime = timestamp;
+
+    if (gameState === 'COUNTDOWN') {
+        countdownTimer += dt;
+        if (countdownTimer >= 0.9) {
+            countdownTimer = 0;
+            countdownValue--;
+            const cdText = document.getElementById('countdownText');
+            if (countdownValue > 0) {
+                cdText.textContent = countdownValue;
+                sound.playBeep(440, 0.2);
+            } else if (countdownValue === 0) {
+                cdText.textContent = 'СТАРТ!';
+                sound.playBeep(880, 0.35);
+                gameState = 'RACING';
+                setTimeout(() => {
+                    document.getElementById('countdownOverlay').classList.add('hidden');
+                }, 650);
+            }
+        }
+        render(dt);
+    } else if (gameState === 'RACING') {
+        raceTimer += dt;
+        updateRacers(dt);
+        render(dt);
+        updateHUD();
+
+        const player = racers.find(r => r.isPlayer);
+        if (player) {
+            sound.updateCarAudio(player.speed / player.maxSpeed, player.isDrifting, player.usingNitro, true);
+        }
+    } else if (gameState === 'MENU') {
+        // Фонова жива демонстрація траси в головному меню
+        camera.x = Math.cos(timestamp * 0.00025) * 750;
+        camera.y = Math.sin(timestamp * 0.00025) * 550;
+        render(dt);
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+// --- 11. ОБРОБНИКИ ПОДІЙ (КЛАВІАТУРА, КНОПКИ, СЕНСОР, RESIZE) ---
+function handleResize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', handleResize);
+
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'Space') {
+        e.preventDefault();
+    }
+    if (e.code === 'ArrowUp') keys.ArrowUp = true;
+    if (e.code === 'ArrowDown') keys.ArrowDown = true;
+    if (e.code === 'ArrowLeft') keys.ArrowLeft = true;
+    if (e.code === 'ArrowRight') keys.ArrowRight = true;
+    if (e.code === 'Space') keys.Space = true;
+    if (e.key === 'Shift') keys.Shift = true;
+
+    if (e.code === 'Escape' && (gameState === 'RACING' || gameState === 'PAUSED')) {
+        togglePause();
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowUp') keys.ArrowUp = false;
+    if (e.code === 'ArrowDown') keys.ArrowDown = false;
+    if (e.code === 'ArrowLeft') keys.ArrowLeft = false;
+    if (e.code === 'ArrowRight') keys.ArrowRight = false;
+    if (e.code === 'Space') keys.Space = false;
+    if (e.key === 'Shift') keys.Shift = false;
+});
+
+function togglePause() {
+    if (gameState === 'RACING') {
+        gameState = 'PAUSED';
+        sound.updateCarAudio(0, false, false, false);
+        document.getElementById('pauseMenu').classList.remove('hidden');
+    } else if (gameState === 'PAUSED') {
+        gameState = 'RACING';
+        document.getElementById('pauseMenu').classList.add('hidden');
+    }
+}
+
+// Прив'язка кнопок інтерфейсу
+document.getElementById('btnStartRace').addEventListener('click', startRace);
+document.getElementById('btnPause').addEventListener('click', togglePause);
+document.getElementById('btnResume').addEventListener('click', togglePause);
+document.getElementById('btnRestartFromPause').addEventListener('click', startRace);
+document.getElementById('btnPlayAgain').addEventListener('click', startRace);
+
+function returnToMainMenu() {
+    gameState = 'MENU';
+    sound.updateCarAudio(0, false, false, false);
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('pauseMenu').classList.add('hidden');
+    document.getElementById('finishMenu').classList.add('hidden');
+    document.getElementById('mainMenu').classList.remove('hidden');
+}
+
+document.getElementById('btnToMenuFromPause').addEventListener('click', returnToMainMenu);
+document.getElementById('btnChangeDifficulty').addEventListener('click', returnToMainMenu);
+
+document.getElementById('btnMute').addEventListener('click', () => {
+    sound.init();
+    const isMuted = sound.toggleMute();
+    document.getElementById('muteIcon').textContent = isMuted ? '🔇' : '🔊';
+});
+
+// Сенсорне керування для мобільних пристроїв
+function bindTouchButton(id, keyName) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const press = (e) => { e.preventDefault(); keys[keyName] = true; };
+    const release = (e) => { e.preventDefault(); keys[keyName] = false; };
+    el.addEventListener('touchstart', press, { passive: false });
+    el.addEventListener('touchend', release, { passive: false });
+    el.addEventListener('mousedown', press);
+    el.addEventListener('mouseup', release);
+    el.addEventListener('mouseleave', release);
+}
+
+bindTouchButton('touchLeft', 'ArrowLeft');
+bindTouchButton('touchRight', 'ArrowRight');
+bindTouchButton('touchGas', 'ArrowUp');
+bindTouchButton('touchBrake', 'ArrowDown');
+bindTouchButton('touchDrift', 'Space');
+
+// Запуск при завантаженні сторінки
+window.onload = function () {
+    handleResize();
+    initDifficultyMenu();
+    generateTrack(selectedDifficulty);
+    requestAnimationFrame(gameLoop);
+};
+</script>
+</body>
+</html>
+
